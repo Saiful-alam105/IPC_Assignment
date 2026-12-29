@@ -1,0 +1,6 @@
+# Teacher-provided lab codes are not published to this repo.
+/Os Lab Process API Codes/
+
+# Build outputs
+*.o
+*.exe
