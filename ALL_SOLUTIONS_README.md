@@ -660,57 +660,76 @@ int main()
 #include <unistd.h>
 #include <sys/wait.h>
 #include <string.h>
-int main() {
-int N;
-scanf("%d", &N);
-int vehicle_id[N];
-int hours[N];
-for (int i = 0; i < N; i++) {
-scanf("%d %d", &vehicle_id[i], &hours[i]);
-}
-int pipes[N][2];
-for (int i = 0; i < N; i++) {
-pipe(pipes[i]);
-}
-for (int i = 0; i < N; i++) {
-pid_t pid = fork();
-if (pid == 0) {
-for (int j = 0; j < N; j++) {
-close(pipes[j][0]);
-if (j != i) {
-close(pipes[j][1]);
-}
-}
-int fee = hours[i] * 50;
-char report[200];
-sprintf(report,
-"Gate %d | Vehicle %d | Fee %d",
-i + 1, vehicle_id[i], fee);
-write(pipes[i][1], report, strlen(report) + 1);
-close(pipes[i][1]);
-exit(0);
-}
-}
-int total = 0;
-for (int i = 0; i < N; i++) {
-close(pipes[i][1]);
-}
-for (int i = 0; i < N; i++) {
-char report[200] = {0};
-read(pipes[i][0], report, sizeof(report));
-close(pipes[i][0]);
-int gate, vehicle, fee;
-sscanf(report,
-"Gate %d | Vehicle %d | Fee %d",
-&gate, &vehicle, &fee);
-printf("%s\n", report);
-total += fee;
-}
-for (int i = 0; i < N; i++) {
-wait(NULL);
-}
-printf("[Controller] Total Collection: %d\n", total);
-return 0;
+
+int main()
+{
+    int N;
+    scanf("%d", &N);
+
+    int vehicle_id[N];
+    int hours[N];
+
+    for (int i = 0; i < N; i++) {
+        scanf("%d %d", &vehicle_id[i], &hours[i]);
+    }
+
+    int pipes[N][2];
+    for (int i = 0; i < N; i++) {
+        pipe(pipes[i]);
+    }
+
+    for (int i = 0; i < N; i++) {
+        pid_t pid = fork();
+
+        if (pid == 0) {
+            for (int j = 0; j < N; j++) {
+                close(pipes[j][0]);
+
+                if (j != i) {
+                    close(pipes[j][1]);
+                }
+            }
+
+            int fee = hours[i] * 50;
+            char report[200];
+
+            sprintf(report,
+                    "Gate %d | Vehicle %d | Fee %d",
+                    i + 1, vehicle_id[i], fee);
+            write(pipes[i][1], report, strlen(report) + 1);
+            close(pipes[i][1]);
+
+            exit(0);
+        }
+    }
+
+    int total = 0;
+
+    for (int i = 0; i < N; i++) {
+        close(pipes[i][1]);
+    }
+
+    for (int i = 0; i < N; i++) {
+        char report[200] = {0};
+        read(pipes[i][0], report, sizeof(report));
+        close(pipes[i][0]);
+
+        int gate, vehicle, fee;
+        sscanf(report,
+               "Gate %d | Vehicle %d | Fee %d",
+               &gate, &vehicle, &fee);
+        printf("%s\n", report);
+
+        total += fee;
+    }
+
+    for (int i = 0; i < N; i++) {
+        wait(NULL);
+    }
+
+    printf("[Controller] Total Collection: %d\n", total);
+
+    return 0;
 }
 ```
 
@@ -723,71 +742,103 @@ return 0;
 #include <stdlib.h>
 #include <pthread.h>
 #include <semaphore.h>
+
 int W, R, S, O;
 int shelf = 0;
 int produced = 0;
 int delivered = 0;
 int total_orders;
+
 sem_t empty, filled;
 pthread_mutex_t mutex;
-void *worker(void *arg) {
-int id = *(int*)arg;
-for (int i = 0; i < O; i++) {
-sem_wait(&empty);
-pthread_mutex_lock(&mutex);
-shelf++;
-produced++;
-printf("[Worker %d] Prepared Order #%d | Shelf: %d/%d\n",
-id, produced, shelf, S);
-pthread_mutex_unlock(&mutex);
-sem_post(&filled);
+
+void *worker(void *arg)
+{
+    int id = *(int *)arg;
+
+    for (int i = 0; i < O; i++) {
+        sem_wait(&empty);
+
+        pthread_mutex_lock(&mutex);
+        shelf++;
+        produced++;
+        printf("[Worker %d] Prepared Order #%d | Shelf: %d/%d\n",
+               id, produced, shelf, S);
+        pthread_mutex_unlock(&mutex);
+
+        sem_post(&filled);
+    }
+
+    return NULL;
 }
-return NULL;
+
+void *rider(void *arg)
+{
+    int id = *(int *)arg;
+
+    while (1) {
+        sem_wait(&filled);
+
+        pthread_mutex_lock(&mutex);
+
+        if (delivered >= total_orders) {
+            pthread_mutex_unlock(&mutex);
+            return NULL;
+        }
+
+        shelf--;
+        delivered++;
+        printf("[Rider %d] Delivered an order | Shelf: %d/%d\n",
+               id, shelf, S);
+        pthread_mutex_unlock(&mutex);
+
+        sem_post(&empty);
+    }
+
+    return NULL;
 }
-void *rider(void *arg) {
-int id = *(int*)arg;
-while (1) {
-sem_wait(&filled);
-pthread_mutex_lock(&mutex);
-if (delivered >= total_orders) {
-pthread_mutex_unlock(&mutex);
-return NULL;
-}
-shelf--;
-delivered++;
-printf("[Rider %d] Delivered an order | Shelf: %d/%d\n",id, shelf, S);
-pthread_mutex_unlock(&mutex);
-sem_post(&empty);
-}
-return NULL;
-}
-int main() {
-scanf("%d %d %d %d", &W, &R, &S, &O);
-total_orders = W * O;
-sem_init(&empty, 0, S);sem_init(&filled, 0, 0);
-pthread_mutex_init(&mutex, NULL);pthread_t workers[W], riders[R];
-int worker_ids[W], rider_ids[R];
-for (int i = 0; i < R; i++) {
-rider_ids[i] = i + 1;
-pthread_create(&riders[i], NULL,rider, &rider_ids[i]);
-}
-for (int i = 0; i < W; i++) {
-worker_ids[i] = i + 1;
-pthread_create(&workers[i], NULL,worker, &worker_ids[i]);
-}
-for (int i = 0; i < W; i++) {
-pthread_join(workers[i], NULL);
-}
-for (int i = 0; i < R; i++) {
-sem_post(&filled);
-}
-for (int i = 0; i < R; i++) {
-pthread_join(riders[i], NULL);
-}
-printf("[Platform] All orders delivered successfully.\n");
-sem_destroy(&empty);sem_destroy(&filled);
-pthread_mutex_destroy(&mutex);
-return 0;
+
+int main()
+{
+    scanf("%d %d %d %d", &W, &R, &S, &O);
+    total_orders = W * O;
+
+    sem_init(&empty, 0, S);
+    sem_init(&filled, 0, 0);
+    pthread_mutex_init(&mutex, NULL);
+
+    pthread_t workers[W], riders[R];
+    int worker_ids[W], rider_ids[R];
+
+    for (int i = 0; i < R; i++) {
+        rider_ids[i] = i + 1;
+        pthread_create(&riders[i], NULL, rider, &rider_ids[i]);
+    }
+
+    for (int i = 0; i < W; i++) {
+        worker_ids[i] = i + 1;
+        pthread_create(&workers[i], NULL, worker, &worker_ids[i]);
+    }
+
+    for (int i = 0; i < W; i++) {
+        pthread_join(workers[i], NULL);
+    }
+
+    for (int i = 0; i < R; i++) {
+        sem_post(&filled);
+    }
+
+    for (int i = 0; i < R; i++) {
+        pthread_join(riders[i], NULL);
+    }
+
+    printf("[Platform] All orders delivered successfully.\n");
+
+    sem_destroy(&empty);
+    sem_destroy(&filled);
+    pthread_mutex_destroy(&mutex);
+
+    return 0;
 }
 ```
 
@@ -801,69 +852,84 @@ return 0;
 #include <unistd.h>
 #include <sys/wait.h>
 #include <string.h>
-int main() {
-int pipe1[2], pipe2[2];
-pipe(pipe1);
-pipe(pipe2);
-pid_t child = fork();
-if (child == 0) {
-pid_t grandchild = fork();
-if (grandchild == 0) {
-close(pipe1[0]);
-close(pipe1[1]);
-close(pipe2[1]);
-char str[200] = {0};
-read(pipe2[0], str, sizeof(str));
-close(pipe2[0]);
-int count = strlen(str);
-printf("[Compressor] Result: %s | Characters: %d\n",
-str, count);
-exit(0);
-}
-else if (grandchild > 0) {
-close(pipe1[1]);
-close(pipe2[0]);
-char str[200] = {0};
-char compressed[200] = {0};
-read(pipe1[0], str, sizeof(str));
-close(pipe1[0]);
-int j = 0;
-for (int i = 0; str[i] != '\0'; i++) {
-if (str[i] != ' ') {
-compressed[j] = str[i];
-j++;
-}
-}
-compressed[j] = '\0';
-write(pipe2[1], compressed,
-strlen(compressed) + 1);
-close(pipe2[1]);
-waitpid(grandchild, NULL, 0);
-exit(0);
-}
-else {
-perror("fork failed");
-exit(1);
-}
-}
-else if (child > 0) {
-close(pipe1[0]);
-close(pipe2[0]);
-close(pipe2[1]);
-char str[200];
-printf("Enter a sentence: ");
-fflush(stdout);
-fgets(str, sizeof(str), stdin);
-str[strcspn(str, "\n")] = '\0';
-write(pipe1[1], str, strlen(str) + 1);
-close(pipe1[1]);
-waitpid(child, NULL, 0);
-}
-else {
-perror("fork failed");
-return 1;
-}
-return 0;
+
+int main()
+{
+    int pipe1[2], pipe2[2];
+    pipe(pipe1);
+    pipe(pipe2);
+
+    pid_t child = fork();
+
+    if (child == 0) {
+        pid_t grandchild = fork();
+
+        if (grandchild == 0) {
+            close(pipe1[0]);
+            close(pipe1[1]);
+            close(pipe2[1]);
+
+            char str[200] = {0};
+            read(pipe2[0], str, sizeof(str));
+            close(pipe2[0]);
+
+            int count = strlen(str);
+            printf("[Compressor] Result: %s | Characters: %d\n",
+                   str, count);
+            exit(0);
+        }
+        else if (grandchild > 0) {
+            close(pipe1[1]);
+            close(pipe2[0]);
+
+            char str[200] = {0};
+            char compressed[200] = {0};
+            read(pipe1[0], str, sizeof(str));
+            close(pipe1[0]);
+
+            int j = 0;
+            for (int i = 0; str[i] != '\0'; i++) {
+                if (str[i] != ' ') {
+                    compressed[j] = str[i];
+                    j++;
+                }
+            }
+            compressed[j] = '\0';
+
+            write(pipe2[1], compressed,
+                  strlen(compressed) + 1);
+            close(pipe2[1]);
+
+            waitpid(grandchild, NULL, 0);
+            exit(0);
+        }
+        else {
+            perror("fork failed");
+            exit(1);
+        }
+    }
+    else if (child > 0) {
+        close(pipe1[0]);
+        close(pipe2[0]);
+        close(pipe2[1]);
+
+        char str[200];
+        printf("Enter a sentence: ");
+        fflush(stdout);
+        fgets(str, sizeof(str), stdin);
+        str[strcspn(str, "\n")] = '\0';
+
+        write(pipe1[1], str, strlen(str) + 1);
+        close(pipe1[1]);
+
+        waitpid(child, NULL, 0);
+    }
+    else {
+        perror("fork failed");
+        return 1;
+    }
+
+    return 0;
 }
 ```
 
